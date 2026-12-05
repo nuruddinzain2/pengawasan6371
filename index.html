@@ -938,6 +938,10 @@
                     <input type="text" id="directNama" class="form-control" required>
                 </div>
                 <div class="mb-3">
+                    <label for="directEmail" class="form-label">EMAIL</label>
+                    <input type="email" id="directEmail" class="form-control" required>
+                </div>
+                <div class="mb-3">
                     <label for="directTim" class="form-label">TIM</label>
                     <select id="directTim" class="form-select" onchange="toggleTimBaru()" required>
                         <option value="">-- PILIH TIM --</option>
@@ -959,7 +963,7 @@
             <hr class="my-4">
             <div class="kelola-section-box">
                 <h6 class="fw-bold text-uppercase" style="color:#e65100;">📥 DAFTAR BANYAK ORANG SEKALIGUS</h6>
-                <div class="small text-muted mb-2">Unduh template, isi kolom NIP, NAMA, TIM (TIM boleh yang sudah ada atau nama baru), lalu unggah kembali.</div>
+                <div class="small text-muted mb-2">Unduh template, isi kolom NIP, NAMA, EMAIL, TIM (TIM boleh yang sudah ada atau nama baru), lalu unggah kembali.</div>
                 <div id="bulkAlert"></div>
                 <button type="button" class="btn btn-outline-secondary w-100 mb-2 fw-bold" onclick="unduhTemplateDaftar()">⬇️ UNDUH TEMPLATE EXCEL</button>
                 <input type="file" id="bulkFile" class="form-control mb-2" accept=".xlsx,.xls,.csv" onchange="bacaFileDaftar(event)">
@@ -2328,6 +2332,7 @@ async function uploadPhotoToServer(base64Data, filename, tim, taskforce, id) {
         const nama = document.getElementById('directNama').value.trim();
         let tim = document.getElementById('directTim').value;
         if (tim === '__baru__') tim = document.getElementById('directTimBaru').value.trim();
+        const email = document.getElementById('directEmail').value.trim();
         const pwd = document.getElementById('directPassword').value;
         const btn = document.getElementById('directBtn');
 
@@ -2335,8 +2340,12 @@ async function uploadPhotoToServer(base64Data, filename, tim, taskforce, id) {
             showAlert('directAlert', '❌ PASSWORD SALAH.', 'danger');
             return;
         }
-        if (!nip || !nama || !tim) {
-            showAlert('directAlert', '❌ NIP, NAMA, DAN TIM WAJIB DIISI.', 'danger');
+        if (!nip || !nama || !tim || !email) {
+            showAlert('directAlert', '❌ NIP, NAMA, EMAIL, DAN TIM WAJIB DIISI.', 'danger');
+            return;
+        }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            showAlert('directAlert', '❌ FORMAT EMAIL TIDAK VALID.', 'danger');
             return;
         }
 
@@ -2346,7 +2355,7 @@ async function uploadPhotoToServer(base64Data, filename, tim, taskforce, id) {
             // Simpan ke DATABASE lewat action 'registerSelf' (lihat tambahan Code.gs).
             // Kalau backend belum punya action ini, tetap lanjut masuk (data lokal).
             let res = null;
-            try { res = await callApi({ action: 'registerSelf', nip: nip, taskforce: nama, tim: tim, password: pwd }); } catch (e) { res = null; }
+            try { res = await callApi({ action: 'registerSelf', nip: nip, taskforce: nama, email: email, tim: tim, password: pwd }); } catch (e) { res = null; }
             if (res && res.success === false && !/action/i.test(res.message || '')) {
                 showAlert('directAlert', '❌ ' + String(res.message || 'GAGAL MENYIMPAN.').toUpperCase(), 'danger');
                 btn.disabled = false; btn.textContent = 'MASUK & ISI LAPORAN';
@@ -2392,12 +2401,12 @@ async function uploadPhotoToServer(base64Data, filename, tim, taskforce, id) {
     function unduhTemplateDaftar() {
         const wb = XLSX.utils.book_new();
         const data = [
-            ['NIP', 'NAMA', 'TIM'],
-            ['340000001', 'CONTOH NAMA SATU', 'NAMA TIM'],
-            ['340000002', 'CONTOH NAMA DUA', 'NAMA TIM']
+            ['NIP', 'NAMA', 'EMAIL', 'TIM'],
+            ['340000001', 'CONTOH NAMA SATU', 'contoh1@bps.go.id', 'NAMA TIM'],
+            ['340000002', 'CONTOH NAMA DUA', 'contoh2@bps.go.id', 'NAMA TIM']
         ];
         const ws = XLSX.utils.aoa_to_sheet(data);
-        ws['!cols'] = [{ wch: 22 }, { wch: 34 }, { wch: 28 }];
+        ws['!cols'] = [{ wch: 22 }, { wch: 34 }, { wch: 32 }, { wch: 28 }];
         // NIP sebagai teks supaya angka depan/panjang tidak rusak
         for (let r = 1; r < data.length; r++) { ws['A' + (r + 1)] = { t: 's', v: String(data[r][0]) }; }
         XLSX.utils.book_append_sheet(wb, ws, 'TEMPLATE');
@@ -2429,15 +2438,17 @@ async function uploadPhotoToServer(base64Data, filename, tim, taskforce, id) {
                 const nip = String(k['NIP'] || '').replace(/^'/, '').trim();
                 const nama = String(k['NAMA'] || k['TASKFORCE'] || '').trim();
                 const tim = String(k['TIM'] || '').trim();
+                const email = String(k['EMAIL'] || '').trim();
                 if (!nip && !nama && !tim) return;
                 if (!nip || !nama || !tim || /^CONTOH NAMA/i.test(nama)) { dilewati++; return; }
                 const key = nip + '||' + tim.toLowerCase();
                 if (seen[key]) { dilewati++; return; }
+                if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { dilewati++; return; }
                 seen[key] = true;
-                bulkItems.push({ nip: nip, taskforce: nama, tim: tim });
+                bulkItems.push({ nip: nip, taskforce: nama, email: email, tim: tim });
             });
             document.getElementById('bulkPreview').textContent =
-                bulkItems.length + ' BARIS SIAP DIUNGGAH' + (dilewati ? ' (' + dilewati + ' BARIS DILEWATI: KOSONG/DOBEL/CONTOH)' : '') + '.';
+                bulkItems.length + ' BARIS SIAP DIUNGGAH' + (bulkItems.filter(x => !x.email).length ? ' (' + bulkItems.filter(x => !x.email).length + ' TANPA EMAIL)' : '') + (dilewati ? ' (' + dilewati + ' BARIS DILEWATI: KOSONG/DOBEL/CONTOH/EMAIL TIDAK VALID)' : '') + '.';
             document.getElementById('bulkBtn').disabled = bulkItems.length === 0;
         } catch (err) {
             showAlert('bulkAlert', '❌ GAGAL MEMBACA FILE: ' + String(err.message).toUpperCase(), 'danger');
