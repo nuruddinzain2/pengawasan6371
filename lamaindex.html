@@ -919,6 +919,54 @@
 
                 <button type="submit" id="loginBtn" class="btn btn-primary w-100">MASUK</button>
             </form>
+            <div class="text-center my-3 text-muted fw-bold small">— ATAU —</div>
+            <button type="button" class="btn btn-secondary w-100" onclick="bukaIsiLangsung()">✍️ ISI LANGSUNG (INPUT NIP, NAMA &amp; TIM)</button>
+        </div>
+    </div>
+
+    <div id="directPanel" class="card" style="display: none;">
+        <div class="card-header">✍️ ISI LANGSUNG</div>
+        <div class="card-body">
+            <div id="directAlert"></div>
+            <form id="directForm" onsubmit="handleIsiLangsung(event)" autocomplete="off">
+                <div class="mb-3">
+                    <label for="directNip" class="form-label">NIP (NOMOR INDUK PEGAWAI)</label>
+                    <input type="text" id="directNip" class="form-control" required>
+                </div>
+                <div class="mb-3">
+                    <label for="directNama" class="form-label">NAMA</label>
+                    <input type="text" id="directNama" class="form-control" required>
+                </div>
+                <div class="mb-3">
+                    <label for="directTim" class="form-label">TIM</label>
+                    <select id="directTim" class="form-select" onchange="toggleTimBaru()" required>
+                        <option value="">-- PILIH TIM --</option>
+                        <option value="__baru__">➕ BUAT TIM BARU</option>
+                    </select>
+                </div>
+                <div class="mb-3" id="directTimBaruGroup" style="display: none;">
+                    <label for="directTimBaru" class="form-label">NAMA TIM BARU</label>
+                    <input type="text" id="directTimBaru" class="form-control">
+                </div>
+                <div class="mb-3">
+                    <label for="directPassword" class="form-label">PASSWORD</label>
+                    <input type="password" id="directPassword" class="form-control" required>
+                </div>
+                <button type="submit" id="directBtn" class="btn btn-primary w-100">MASUK &amp; ISI LAPORAN</button>
+                <button type="button" class="btn btn-link w-100 mt-2" onclick="tutupIsiLangsung()">← KEMBALI KE LOGIN</button>
+            </form>
+
+            <hr class="my-4">
+            <div class="kelola-section-box">
+                <h6 class="fw-bold text-uppercase" style="color:#e65100;">📥 DAFTAR BANYAK ORANG SEKALIGUS</h6>
+                <div class="small text-muted mb-2">Unduh template, isi kolom NIP, NAMA, TIM (TIM boleh yang sudah ada atau nama baru), lalu unggah kembali.</div>
+                <div id="bulkAlert"></div>
+                <button type="button" class="btn btn-outline-secondary w-100 mb-2 fw-bold" onclick="unduhTemplateDaftar()">⬇️ UNDUH TEMPLATE EXCEL</button>
+                <input type="file" id="bulkFile" class="form-control mb-2" accept=".xlsx,.xls,.csv" onchange="bacaFileDaftar(event)">
+                <div id="bulkPreview" class="small fw-bold mb-2"></div>
+                <input type="password" id="bulkPassword" class="form-control mb-2" placeholder="PASSWORD">
+                <button type="button" id="bulkBtn" class="btn btn-primary w-100" onclick="kirimDaftarMassal()" disabled>UNGGAH &amp; DAFTARKAN</button>
+            </div>
         </div>
     </div>
 
@@ -2235,6 +2283,206 @@ async function uploadPhotoToServer(base64Data, filename, tim, taskforce, id) {
         }
     }
 
+    // =====================================================================
+    // ISI LANGSUNG: input NIP, NAMA, TIM (pilih TIM yang ada / buat baru)
+    // dengan password. Setelah berhasil, langsung masuk ke form laporan.
+    // =====================================================================
+    const PASSWORD_ISI_LANGSUNG = '12345';
+    let directTimLoaded = false;
+
+    async function bukaIsiLangsung() {
+        document.getElementById('loginPanel').style.display = 'none';
+        document.getElementById('directPanel').style.display = 'block';
+        clearAlert('directAlert');
+        if (directTimLoaded) return;
+        try {
+            const res = await callApi({ action: 'getDropdownData', level: 'tim' });
+            if (res && res.success) {
+                const sel = document.getElementById('directTim');
+                (res.data || []).map(t => String(t).trim()).filter(Boolean).forEach(t => {
+                    const o = document.createElement('option');
+                    o.value = t; o.textContent = t.toUpperCase();
+                    sel.insertBefore(o, sel.querySelector('option[value="__baru__"]'));
+                });
+                directTimLoaded = true;
+            }
+        } catch (e) {
+            showAlert('directAlert', 'ℹ️ DAFTAR TIM GAGAL DIMUAT. ANDA TETAP BISA MEMBUAT TIM BARU.', 'warning');
+        }
+    }
+
+    function tutupIsiLangsung() {
+        document.getElementById('directPanel').style.display = 'none';
+        document.getElementById('loginPanel').style.display = 'block';
+    }
+
+    function toggleTimBaru() {
+        const baru = document.getElementById('directTim').value === '__baru__';
+        document.getElementById('directTimBaruGroup').style.display = baru ? 'block' : 'none';
+        document.getElementById('directTimBaru').required = baru;
+    }
+
+    async function handleIsiLangsung(event) {
+        event.preventDefault();
+        const nip = document.getElementById('directNip').value.trim();
+        const nama = document.getElementById('directNama').value.trim();
+        let tim = document.getElementById('directTim').value;
+        if (tim === '__baru__') tim = document.getElementById('directTimBaru').value.trim();
+        const pwd = document.getElementById('directPassword').value;
+        const btn = document.getElementById('directBtn');
+
+        if (pwd !== PASSWORD_ISI_LANGSUNG) {
+            showAlert('directAlert', '❌ PASSWORD SALAH.', 'danger');
+            return;
+        }
+        if (!nip || !nama || !tim) {
+            showAlert('directAlert', '❌ NIP, NAMA, DAN TIM WAJIB DIISI.', 'danger');
+            return;
+        }
+
+        btn.disabled = true; btn.textContent = 'MEMPROSES...';
+        showAlert('directAlert', '⏳ MENYIMPAN DATA ANDA...', 'info');
+        try {
+            // Simpan ke DATABASE lewat action 'registerSelf' (lihat tambahan Code.gs).
+            // Kalau backend belum punya action ini, tetap lanjut masuk (data lokal).
+            let res = null;
+            try { res = await callApi({ action: 'registerSelf', nip: nip, taskforce: nama, tim: tim, password: pwd }); } catch (e) { res = null; }
+            if (res && res.success === false && !/action/i.test(res.message || '')) {
+                showAlert('directAlert', '❌ ' + String(res.message || 'GAGAL MENYIMPAN.').toUpperCase(), 'danger');
+                btn.disabled = false; btn.textContent = 'MASUK & ISI LAPORAN';
+                return;
+            }
+
+            state.nip = nip;
+            state.taskforce = nama;
+            state.role = (res && res.role) || 'anggota';
+            state.managedTeams = (res && res.managedTeams) || [];
+            state.viewableTeams = (res && res.viewableTeams) || [];
+            try { localStorage.setItem('lastNip', nip); } catch (e) {}
+
+            document.getElementById('userNipDisplay').textContent = nip;
+            document.getElementById('userTaskforceDisplay').textContent = nama.toUpperCase();
+            document.getElementById('reportTaskforce').value = nama;
+            document.getElementById('directPanel').style.display = 'none';
+            document.getElementById('reportPanel').style.display = 'block';
+            applyRoleVisibility();
+
+            await Promise.all([loadTugasOptions(), loadTimDropdown().catch(() => {})]);
+            // pastikan TIM terpilih ada di dropdown laporan (termasuk TIM baru)
+            const selTim = document.getElementById('reportTim');
+            if (![...selTim.options].some(o => o.value === tim)) {
+                const o = document.createElement('option');
+                o.value = tim; o.textContent = tim.toUpperCase();
+                selTim.appendChild(o);
+            }
+            selTim.value = tim;
+            if (typeof refreshKuotaAktif === 'function') refreshKuotaAktif();
+            if (typeof refreshTombolKamusSe === 'function') refreshTombolKamusSe();
+            document.getElementById('directForm').reset();
+            toggleTimBaru();
+        } catch (err) {
+            showAlert('directAlert', '❌ GAGAL: ' + String(err.message).toUpperCase(), 'danger');
+        }
+        btn.disabled = false; btn.textContent = 'MASUK & ISI LAPORAN';
+    }
+
+    // ---- DAFTAR MASSAL (template Excel) ----
+    let bulkItems = [];
+
+    function unduhTemplateDaftar() {
+        const wb = XLSX.utils.book_new();
+        const data = [
+            ['NIP', 'NAMA', 'TIM'],
+            ['340000001', 'CONTOH NAMA SATU', 'NAMA TIM'],
+            ['340000002', 'CONTOH NAMA DUA', 'NAMA TIM']
+        ];
+        const ws = XLSX.utils.aoa_to_sheet(data);
+        ws['!cols'] = [{ wch: 22 }, { wch: 34 }, { wch: 28 }];
+        // NIP sebagai teks supaya angka depan/panjang tidak rusak
+        for (let r = 1; r < data.length; r++) { ws['A' + (r + 1)] = { t: 's', v: String(data[r][0]) }; }
+        XLSX.utils.book_append_sheet(wb, ws, 'TEMPLATE');
+
+        const tims = [...document.querySelectorAll('#directTim option')]
+            .map(o => o.value).filter(v => v && v !== '__baru__');
+        const ws2 = XLSX.utils.aoa_to_sheet([['DAFTAR TIM YANG SUDAH ADA']].concat(tims.map(t => [t])));
+        ws2['!cols'] = [{ wch: 36 }];
+        XLSX.utils.book_append_sheet(wb, ws2, 'DAFTAR TIM');
+        XLSX.writeFile(wb, 'template_daftar_anggota.xlsx');
+    }
+
+    async function bacaFileDaftar(event) {
+        const file = event.target.files[0];
+        bulkItems = [];
+        document.getElementById('bulkBtn').disabled = true;
+        document.getElementById('bulkPreview').textContent = '';
+        clearAlert('bulkAlert');
+        if (!file) return;
+        try {
+            const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+            const ws = wb.Sheets[wb.SheetNames[0]];
+            const rows = XLSX.utils.sheet_to_json(ws, { defval: '', raw: false });
+            const seen = {};
+            let dilewati = 0;
+            rows.forEach(r => {
+                const k = {};
+                Object.keys(r).forEach(h => k[String(h).trim().toUpperCase()] = r[h]);
+                const nip = String(k['NIP'] || '').replace(/^'/, '').trim();
+                const nama = String(k['NAMA'] || k['TASKFORCE'] || '').trim();
+                const tim = String(k['TIM'] || '').trim();
+                if (!nip && !nama && !tim) return;
+                if (!nip || !nama || !tim || /^CONTOH NAMA/i.test(nama)) { dilewati++; return; }
+                const key = nip + '||' + tim.toLowerCase();
+                if (seen[key]) { dilewati++; return; }
+                seen[key] = true;
+                bulkItems.push({ nip: nip, taskforce: nama, tim: tim });
+            });
+            document.getElementById('bulkPreview').textContent =
+                bulkItems.length + ' BARIS SIAP DIUNGGAH' + (dilewati ? ' (' + dilewati + ' BARIS DILEWATI: KOSONG/DOBEL/CONTOH)' : '') + '.';
+            document.getElementById('bulkBtn').disabled = bulkItems.length === 0;
+        } catch (err) {
+            showAlert('bulkAlert', '❌ GAGAL MEMBACA FILE: ' + String(err.message).toUpperCase(), 'danger');
+        }
+    }
+
+    async function kirimDaftarMassal() {
+        const pwd = document.getElementById('bulkPassword').value;
+        if (pwd !== PASSWORD_ISI_LANGSUNG) { showAlert('bulkAlert', '❌ PASSWORD SALAH.', 'danger'); return; }
+        if (!bulkItems.length) return;
+
+        const btn = document.getElementById('bulkBtn');
+        btn.disabled = true;
+        const CHUNK = 150;
+        let ok = 0, gagal = 0, pesanGagal = [];
+        try {
+            for (let i = 0; i < bulkItems.length; i += CHUNK) {
+                const bagian = bulkItems.slice(i, i + CHUNK);
+                showAlert('bulkAlert', '⏳ MENGUNGGAH ' + Math.min(i + CHUNK, bulkItems.length) + ' / ' + bulkItems.length + '... JANGAN TUTUP HALAMAN.', 'info');
+                const fd = new FormData();
+                fd.append('action', 'registerBulk');
+                fd.append('password', pwd);
+                fd.append('items_json', JSON.stringify(bagian));
+                const res = await postFormApi(fd, 90000, 'Respon server tidak valid saat unggah daftar.');
+                if (res && res.success) {
+                    ok += (res.added_count || 0) + (res.existing_count || 0);
+                    gagal += res.error_count || 0;
+                    (res.errors || []).forEach(e => pesanGagal.push(e));
+                } else {
+                    gagal += bagian.length;
+                    pesanGagal.push((res && res.message) || 'Gagal.');
+                }
+            }
+            let msg = '✅ ' + ok + ' ORANG TERDAFTAR.' + (gagal ? ' ' + gagal + ' GAGAL: ' + pesanGagal.slice(0, 3).join(' | ') : '') + ' SILAKAN KEMBALI KE LOGIN.';
+            showAlert('bulkAlert', msg.toUpperCase(), gagal ? 'warning' : 'success');
+            bulkItems = [];
+            document.getElementById('bulkFile').value = '';
+            document.getElementById('bulkPreview').textContent = '';
+            directTimLoaded = false;
+        } catch (err) {
+            showAlert('bulkAlert', '❌ GAGAL: ' + String(err.message).toUpperCase(), 'danger');
+            btn.disabled = false;
+        }
+    }
+
     async function handleLogin(event) {
         event.preventDefault();
         const nip = document.getElementById('loginNip').value.trim();
@@ -2335,6 +2583,7 @@ async function uploadPhotoToServer(base64Data, filename, tim, taskforce, id) {
 
     function handleLogout() {
         document.getElementById('loginPanel').style.display = 'block';
+        document.getElementById('directPanel').style.display = 'none';
         document.getElementById('reportPanel').style.display = 'none';
         document.getElementById('loginForm').reset();
         resetForm();
