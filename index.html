@@ -920,15 +920,24 @@
                 <button type="submit" id="loginBtn" class="btn btn-primary w-100">MASUK</button>
             </form>
             <div class="text-center my-3 text-muted fw-bold small">— ATAU —</div>
-            <button type="button" class="btn btn-secondary w-100" onclick="bukaIsiLangsung()">✍️ ISI LANGSUNG (INPUT NIP, NAMA &amp; TIM)</button>
+            <button type="button" class="btn btn-secondary w-100" onclick="bukaIsiLangsung()">📝 BELUM TERDAFTAR? DAFTAR DI SINI</button>
         </div>
     </div>
 
     <div id="directPanel" class="card" style="display: none;">
-        <div class="card-header">✍️ ISI LANGSUNG</div>
+        <div class="card-header">📝 PENDAFTARAN BARU</div>
         <div class="card-body">
             <div id="directAlert"></div>
-            <form id="directForm" onsubmit="handleIsiLangsung(event)" autocomplete="off">
+            <div id="cariNamaBox">
+                <label for="cariNama" class="form-label">CARI NAMA ATAU NIP DULU</label>
+                <input type="text" id="cariNama" class="form-control" placeholder="Ketik minimal 3 huruf" autocomplete="off" oninput="cariNamaTerdaftar()">
+                <div id="cariStatus" class="small text-muted my-2"></div>
+                <div id="cariHasil" class="list-group mb-2" style="max-height:260px;overflow-y:auto;"></div>
+                <button type="button" id="btnNamaBaru" class="btn btn-outline-secondary w-100 fw-bold" style="display:none;" onclick="pilihNama(null)">➕ NAMA SAYA TIDAK ADA, TAMBAH BARU</button>
+                <button type="button" class="btn btn-link w-100 mt-2" onclick="tutupIsiLangsung()">← KEMBALI KE LOGIN</button>
+            </div>
+            <form id="directForm" onsubmit="handleIsiLangsung(event)" autocomplete="off" style="display:none;">
+                <button type="button" class="btn btn-link p-0 mb-2" onclick="resetCariNama()">← CARI NAMA LAIN</button>
                 <div class="mb-3">
                     <label for="directNip" class="form-label">NIP (NOMOR INDUK PEGAWAI)</label>
                     <input type="text" id="directNip" class="form-control" required>
@@ -956,7 +965,7 @@
                     <label for="directPassword" class="form-label">PASSWORD</label>
                     <input type="password" id="directPassword" class="form-control" required>
                 </div>
-                <button type="submit" id="directBtn" class="btn btn-primary w-100">MASUK &amp; ISI LAPORAN</button>
+                <button type="submit" id="directBtn" class="btn btn-primary w-100">DAFTAR &amp; ISI LAPORAN</button>
                 <button type="button" class="btn btn-link w-100 mt-2" onclick="tutupIsiLangsung()">← KEMBALI KE LOGIN</button>
             </form>
 
@@ -2294,10 +2303,99 @@ async function uploadPhotoToServer(base64Data, filename, tim, taskforce, id) {
     const PASSWORD_ISI_LANGSUNG = '12345';
     let directTimLoaded = false;
 
+    // ---- CARI NAMA DULU, BARU BOLEH TAMBAH ----
+    let daftarNama = null;   // null = belum berhasil dimuat
+    let sedangMuatNama = false;
+    const rapikan = v => String(v || '').toLowerCase().replace(/[.,']/g, ' ').replace(/\s+/g, ' ').trim();
+
+    async function muatDaftarNama() {
+        if (daftarNama || sedangMuatNama) return;
+        sedangMuatNama = true;
+        cariNamaTerdaftar();
+        for (const action of ['searchNames', 'getEmailDirectory']) {
+            try {
+                const res = await callApi({ action: action });
+                if (res && res.success && Array.isArray(res.data) && res.data.length) {
+                    daftarNama = res.data.filter(p => p.nip && p.nama);
+                    break;
+                }
+            } catch (e) {}
+        }
+        sedangMuatNama = false;
+        cariNamaTerdaftar();
+    }
+
+    function cariNamaTerdaftar() {
+        const q = rapikan(document.getElementById('cariNama').value);
+        const status = document.getElementById('cariStatus');
+        const hasil = document.getElementById('cariHasil');
+        const btn = document.getElementById('btnNamaBaru');
+        hasil.innerHTML = '';
+        btn.style.display = 'none';
+        if (sedangMuatNama) { status.textContent = '⏳ Memuat daftar nama...'; return; }
+        if (!daftarNama) {
+            status.textContent = '⚠️ Daftar nama gagal dimuat. Tutup lalu buka lagi menu ini untuk mencoba ulang.';
+            return;
+        }
+        if (q.length < 3) { status.textContent = 'Ketik minimal 3 huruf nama atau angka NIP.'; return; }
+        const kata = q.split(' ');
+        const cocok = daftarNama.filter(p => {
+            const teks = rapikan(p.nama + ' ' + p.nip);
+            return kata.every(k => teks.includes(k));
+        });
+        status.textContent = cocok.length
+            ? cocok.length + ' nama mirip. Kalau itu Anda, klik untuk login.' + (cocok.length > 20 ? ' Ketik lebih lengkap.' : '')
+            : 'Tidak ditemukan. Periksa ejaan sebelum menambah baru.';
+        cocok.slice(0, 20).forEach(p => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'list-group-item list-group-item-action';
+            b.textContent = String(p.nama).toUpperCase() + ' (NIP ' + p.nip + ')';
+            b.onclick = () => pilihNama(p);
+            hasil.appendChild(b);
+        });
+        btn.style.display = 'block';
+    }
+
+    function pilihNama(p) {
+        if (p) { // sudah terdaftar -> langsung ke login
+            tutupIsiLangsung();
+            document.getElementById('loginForm').reset();
+            document.getElementById('taskforceGroup').style.display = 'none';
+            document.getElementById('emailGroup').style.display = 'none';
+            document.getElementById('loginNip').value = p.nip;
+            showAlert('loginAlert', 'ℹ️ NAMA ANDA SUDAH TERDAFTAR. KLIK MASUK.', 'info');
+            return;
+        }
+        const nip = document.getElementById('directNip');
+        const nama = document.getElementById('directNama');
+        const ketik = document.getElementById('cariNama').value.trim();
+        const angka = /^\d+$/.test(ketik);
+        nip.value = angka ? ketik : '';
+        nama.value = angka ? '' : ketik;
+        nip.readOnly = nama.readOnly = false;
+        document.getElementById('cariNamaBox').style.display = 'none';
+        document.getElementById('directForm').style.display = 'block';
+        clearAlert('directAlert');
+    }
+
+    function resetCariNama() {
+        document.getElementById('directForm').reset();
+        document.getElementById('directNip').readOnly = false;
+        document.getElementById('directNama').readOnly = false;
+        toggleTimBaru();
+        clearAlert('directAlert');
+        document.getElementById('directForm').style.display = 'none';
+        document.getElementById('cariNamaBox').style.display = 'block';
+        cariNamaTerdaftar();
+    }
+
     async function bukaIsiLangsung() {
         document.getElementById('loginPanel').style.display = 'none';
         document.getElementById('directPanel').style.display = 'block';
-        clearAlert('directAlert');
+        document.getElementById('cariNama').value = '';
+        resetCariNama();
+        muatDaftarNama();
         if (directTimLoaded) return;
         try {
             const res = await callApi({ action: 'getDropdownData', level: 'tim' });
@@ -2349,6 +2447,15 @@ async function uploadPhotoToServer(base64Data, filename, tim, taskforce, id) {
             return;
         }
 
+        // Cegah dobel: nama baru tidak boleh memakai nama/NIP yang sudah ada
+        if (!document.getElementById('directNama').readOnly && daftarNama) {
+            const dobel = daftarNama.find(p => String(p.nip).trim() === nip || rapikan(p.nama) === rapikan(nama));
+            if (dobel) {
+                showAlert('directAlert', '❌ SUDAH TERDAFTAR: ' + escapeHtml(String(dobel.nama).toUpperCase()) + ' (NIP ' + escapeHtml(String(dobel.nip)) + '). KLIK "CARI NAMA LAIN" LALU KLIK NAMA TERSEBUT UNTUK LOGIN.', 'danger');
+                return;
+            }
+        }
+
         btn.disabled = true; btn.textContent = 'MEMPROSES...';
         showAlert('directAlert', '⏳ MENYIMPAN DATA ANDA...', 'info');
         try {
@@ -2358,7 +2465,7 @@ async function uploadPhotoToServer(base64Data, filename, tim, taskforce, id) {
             try { res = await callApi({ action: 'registerSelf', nip: nip, taskforce: nama, email: email, tim: tim, password: pwd }); } catch (e) { res = null; }
             if (res && res.success === false && !/action/i.test(res.message || '')) {
                 showAlert('directAlert', '❌ ' + String(res.message || 'GAGAL MENYIMPAN.').toUpperCase(), 'danger');
-                btn.disabled = false; btn.textContent = 'MASUK & ISI LAPORAN';
+                btn.disabled = false; btn.textContent = 'DAFTAR & ISI LAPORAN';
                 return;
             }
 
@@ -2389,10 +2496,11 @@ async function uploadPhotoToServer(base64Data, filename, tim, taskforce, id) {
             if (typeof refreshTombolKamusSe === 'function') refreshTombolKamusSe();
             document.getElementById('directForm').reset();
             toggleTimBaru();
+            daftarNama = null; // muat ulang agar nama baru ikut terbaca
         } catch (err) {
             showAlert('directAlert', '❌ GAGAL: ' + String(err.message).toUpperCase(), 'danger');
         }
-        btn.disabled = false; btn.textContent = 'MASUK & ISI LAPORAN';
+        btn.disabled = false; btn.textContent = 'DAFTAR & ISI LAPORAN';
     }
 
     // ---- DAFTAR MASSAL (template Excel) ----
@@ -2705,7 +2813,7 @@ playWiggle();
 
     // TUGAS yang WAJIB rentang 1 hari (Tanggal Berangkat harus sama dengan Tanggal Pulang).
     // 'Konsultasi' sengaja tidak dimasukkan di sini karena dia boleh lebih dari 1 hari.
-    const TUGAS_WAJIB_SATU_HARI = ['pengawasan', 'pemeriksaan', 'supervisi', 'penyisiran'];
+    const TUGAS_WAJIB_SATU_HARI = ['pengawasan', 'pemeriksaan', 'supervisi', 'penyisiran', 'identifikasi sampel', 'pemutakhiran', 'pendataan'];
     async function loadTugasOptions() {
         let res = await callApi({ action: 'getTugasOptions' });
         if (res.success) {
