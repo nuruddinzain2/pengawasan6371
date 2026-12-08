@@ -2344,36 +2344,53 @@ async function uploadPhotoToServer(base64Data, filename, tim, taskforce, id) {
             return kata.every(k => teks.includes(k));
         });
         status.textContent = cocok.length
-            ? cocok.length + ' nama mirip. Kalau itu Anda, klik untuk login.' + (cocok.length > 20 ? ' Ketik lebih lengkap.' : '')
+            ? cocok.length + ' nama mirip. Klik nama Anda kalau ada.' + (cocok.length > 20 ? ' Ketik lebih lengkap.' : '')
             : 'Tidak ditemukan. Periksa ejaan sebelum menambah baru.';
         cocok.slice(0, 20).forEach(p => {
             const b = document.createElement('button');
             b.type = 'button';
             b.className = 'list-group-item list-group-item-action';
             b.textContent = String(p.nama).toUpperCase() + ' (NIP ' + p.nip + ')';
-            b.onclick = () => pilihNama(p);
+            b.onclick = () => menuNamaTerdaftar(p);
             hasil.appendChild(b);
         });
         btn.style.display = 'block';
     }
 
+    function menuNamaTerdaftar(p) {
+        const hasil = document.getElementById('cariHasil');
+        hasil.innerHTML = '';
+        document.getElementById('btnNamaBaru').style.display = 'none';
+        document.getElementById('cariStatus').textContent = String(p.nama).toUpperCase() + ' sudah terdaftar. Pilih:';
+        const tombol = (teks, kelas, aksi) => {
+            const t = document.createElement('button');
+            t.type = 'button';
+            t.className = 'btn w-100 fw-bold mb-2 ' + kelas;
+            t.textContent = teks;
+            t.onclick = aksi;
+            hasil.appendChild(t);
+        };
+        tombol('🔑 LOGIN', 'btn-primary', () => keLogin(p));
+        tombol('➕ TAMBAH TIM UNTUK NAMA INI', 'btn-outline-secondary', () => pilihNama(p));
+    }
+
+    function keLogin(p) {
+        tutupIsiLangsung();
+        document.getElementById('loginForm').reset();
+        document.getElementById('taskforceGroup').style.display = 'none';
+        document.getElementById('emailGroup').style.display = 'none';
+        document.getElementById('loginNip').value = p.nip;
+        showAlert('loginAlert', 'ℹ️ NIP SUDAH TERISI. KLIK MASUK.', 'info');
+    }
+
     function pilihNama(p) {
-        if (p) { // sudah terdaftar -> langsung ke login
-            tutupIsiLangsung();
-            document.getElementById('loginForm').reset();
-            document.getElementById('taskforceGroup').style.display = 'none';
-            document.getElementById('emailGroup').style.display = 'none';
-            document.getElementById('loginNip').value = p.nip;
-            showAlert('loginAlert', 'ℹ️ NAMA ANDA SUDAH TERDAFTAR. KLIK MASUK.', 'info');
-            return;
-        }
         const nip = document.getElementById('directNip');
         const nama = document.getElementById('directNama');
         const ketik = document.getElementById('cariNama').value.trim();
         const angka = /^\d+$/.test(ketik);
-        nip.value = angka ? ketik : '';
-        nama.value = angka ? '' : ketik;
-        nip.readOnly = nama.readOnly = false;
+        nip.value = p ? p.nip : (angka ? ketik : '');
+        nama.value = p ? p.nama : (angka ? '' : ketik);
+        nip.readOnly = nama.readOnly = !!p; // data lama dikunci
         document.getElementById('cariNamaBox').style.display = 'none';
         document.getElementById('directForm').style.display = 'block';
         clearAlert('directAlert');
@@ -2451,7 +2468,7 @@ async function uploadPhotoToServer(base64Data, filename, tim, taskforce, id) {
         if (!document.getElementById('directNama').readOnly && daftarNama) {
             const dobel = daftarNama.find(p => String(p.nip).trim() === nip || rapikan(p.nama) === rapikan(nama));
             if (dobel) {
-                showAlert('directAlert', '❌ SUDAH TERDAFTAR: ' + escapeHtml(String(dobel.nama).toUpperCase()) + ' (NIP ' + escapeHtml(String(dobel.nip)) + '). KLIK "CARI NAMA LAIN" LALU KLIK NAMA TERSEBUT UNTUK LOGIN.', 'danger');
+                showAlert('directAlert', '❌ SUDAH TERDAFTAR: ' + escapeHtml(String(dobel.nama).toUpperCase()) + ' (NIP ' + escapeHtml(String(dobel.nip)) + '). KLIK "CARI NAMA LAIN" LALU KLIK NAMA TERSEBUT.', 'danger');
                 return;
             }
         }
